@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: analytics_redis
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - analytics_network
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: analytics_api
+    ports:
+      - "8000:8000"
+    environment:
+      - NODE_ENV=production
+      - APP_PORT=8000
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - CACHE_TTL_SECONDS=${CACHE_TTL_SECONDS:-300}
+      - RATE_LIMIT_WINDOW_SECONDS=${RATE_LIMIT_WINDOW_SECONDS:-60}
+      - RATE_LIMIT_MAX_REQUESTS=${RATE_LIMIT_MAX_REQUESTS:-5}
+      - CIRCUIT_BREAKER_FAILURE_THRESHOLD=${CIRCUIT_BREAKER_FAILURE_THRESHOLD:-3}
+      - CIRCUIT_BREAKER_RESET_TIMEOUT_SECONDS=${CIRCUIT_BREAKER_RESET_TIMEOUT_SECONDS:-30}
+      - EXTERNAL_SERVICE_FAILURE_RATE=${EXTERNAL_SERVICE_FAILURE_RATE:-0.3}
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - analytics_network
+
+networks:
+  analytics_network:
+    driver: bridge
